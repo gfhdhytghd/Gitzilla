@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gitzilla Classmode</title>
+<meta name="description" content="Gitzilla Classmode turns a large intro programming lecture into a live, AI-assisted coding class. A pitch for the Nittany AI Challenge.">
+<meta property="og:title" content="Gitzilla Classmode">
+<meta property="og:description" content="Every student seen. Every answer counted. A live, AI-assisted coding class for 200 students and one instructor.">
+<meta property="og:image" content="img/poster.jpg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #07110c;
+  --panel: #0d1b14;
+  --line: #1f3a2b;
+  --text: #e4f3ea;
+  --muted: #9bb7a6;
+  --green: #3dff8b;
+  --yellow: #ffd23d;
+  --pink: #ff3d8b;
+  --cyan: #4fd8ff;
+  --max: 980px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.65 "IBM Plex Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--green); text-underline-offset: 3px; }
+code { font: 0.92em "IBM Plex Mono", monospace; background: #12261b; padding: 0.1em 0.35em; border-radius: 4px; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 16px; }
+
+/* Top bar */
+.bar { position: sticky; top: 0; z-index: 5; background: rgba(7,17,12,0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; gap: 18px; height: 52px; }
+.brand { font: 14px "Silkscreen", monospace; color: var(--green); text-decoration: none; letter-spacing: 0.04em; white-space: nowrap; }
+.bar nav { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; margin-left: auto; }
+.bar nav a { color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
+.bar nav a:hover { color: var(--text); }
+
+/* Hero */
+.hero { padding: 72px 0 40px; border-bottom: 1px solid var(--line); background:
+  radial-gradient(900px 400px at 15% -10%, rgba(61,255,139,0.12), transparent 70%),
+  repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,0.015) 3px 4px); }
+.kicker { font: 12px "Silkscreen", monospace; color: var(--yellow); letter-spacing: 0.08em; margin: 0 0 18px; }
+h1 { font: 700 clamp(38px, 7vw, 68px)/1.05 "IBM Plex Sans", sans-serif; margin: 0 0 20px; letter-spacing: -0.02em; }
+h1 span { color: var(--green); }
+.lede { font-size: clamp(18px, 2.4vw, 22px); color: var(--muted); max-width: 720px; margin: 0 0 28px; }
+.lede strong { color: var(--text); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border: 2px solid var(--green); color: var(--green); text-decoration: none; font: 600 15px "IBM Plex Mono", monospace; border-radius: 3px; }
+.btn.solid { background: var(--green); color: #04130a; }
+.btn:hover { filter: brightness(1.12); }
+
+/* Sections */
+section { padding: 64px 0; border-bottom: 1px solid var(--line); }
+.label { display: inline-flex; font: 12px "Silkscreen", monospace; letter-spacing: 0.06em; border: 2px solid var(--green); margin-bottom: 14px; }
+.label b { background: var(--green); color: #04130a; padding: 3px 9px; font-weight: 400; }
+.label i { font-style: normal; color: var(--green); padding: 3px 10px; }
+h2 { font: 700 clamp(26px, 4vw, 36px)/1.2 "IBM Plex Sans", sans-serif; margin: 0 0 18px; letter-spacing: -0.01em; }
+h3 { font: 600 19px/1.35 "IBM Plex Sans", sans-serif; margin: 0 0 8px; }
+p { margin: 0 0 16px; }
+.muted { color: var(--muted); }
+ul.clean { margin: 0 0 16px; padding-left: 1.2em; }
+ul.clean li { margin-bottom: 6px; }
+ul.clean li::marker { color: var(--green); }
+
+.video { margin: 36px 0 0; border: 1px solid var(--line); background: #000; aspect-ratio: 16 / 9; }
+.video video { width: 100%; height: 100%; display: block; }
+.caption { font-size: 14px; color: var(--muted); margin-top: 10px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 26px 0 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); padding: 18px; }
+.stat .n { font: 600 30px/1.1 "IBM Plex Mono", monospace; color: var(--yellow); }
+.stat .t { font-size: 15px; color: var(--muted); margin-top: 6px; }
+
+/* Feature rows */
+.feature { display: grid; grid-template-columns: 1fr 1.15fr; gap: 32px; align-items: center; padding: 34px 0; border-top: 1px dashed var(--line); }
+.feature:first-of-type { border-top: 0; }
+.feature figure { margin: 0; }
+.feature img { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+.feature figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.step { font: 600 13px "IBM Plex Mono", monospace; color: var(--green); margin-bottom: 6px; }
+@media (max-width: 760px) { .feature { grid-template-columns: 1fr; gap: 18px; } .feature figure { order: -1; } }
+
+/* AI table */
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); padding: 20px; }
+.card h3 { color: var(--green); }
+.card.y h3 { color: var(--yellow); }
+.card.p h3 { color: var(--pink); }
+.card.c h3 { color: var(--cyan); }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 10px 0 0; font-size: 15px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 13px "IBM Plex Mono", monospace; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+
+.roadmap { border: 2px dashed var(--yellow); padding: 22px; margin-top: 18px; }
+.roadmap .tag { font: 12px "Silkscreen", monospace; color: var(--yellow); letter-spacing: 0.06em; margin-bottom: 10px; }
+
+.quote { font: 600 clamp(22px, 3.4vw, 30px)/1.3 "IBM Plex Sans", sans-serif; border-left: 4px solid var(--green); padding-left: 18px; margin: 0 0 18px; }
+footer { padding: 36px 0 56px; color: var(--muted); font-size: 14px; }
+footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top">GITZILLA CLASSMODE</a>
+    <nav aria-label="Sections">
+      <a href="#problem">Problem</a>
+      <a href="#product">Product</a>
+      <a href="#ai">AI</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#ask">Ask</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <p class="kicker">NITTANY AI CHALLENGE · PITCH</p>
+      <h1>200 students. 1 instructor.<br><span>Who is stuck right now?</span></h1>
+      <p class="lede"><strong>Gitzilla Classmode</strong> turns a large intro programming lecture into a live, AI-assisted coding class. AI drafts the session from your lecture notes and helps grade the code. The instructor sees the whole room in real time and keeps the final say.</p>
+      <div class="cta">
+        <a class="btn solid" href="#video">▶ Watch the 2.5-min demo</a>
+        <a class="btn" href="https://gitzilla.wilflin.me">Try the live app ↗</a>
+        <a class="btn" href="https://github.com/gfhdhytghd/Gitzilla">Source on GitHub ↗</a>
+      </div>
+      <div class="video" id="video">
+        <video controls preload="metadata" poster="img/poster.jpg" playsinline>
+          <source src="classmode.mp4" type="video/mp4">
+          Your browser cannot play this video. <a href="classmode.mp4">Download the MP4</a>.
+        </video>
+      </div>
+      <p class="caption">Demo film, 2:34. Every screen is from one real session on our server: a teacher, a projector, one student phone and 23 scripted students. The course generation is a real Gemini call (132 s), shown sped up.</p>
+    </div>
+  </div>
+
+  <section id="problem">
+    <div class="wrap">
+      <div class="label"><b>01</b><i>THE PROBLEM</i></div>
+      <h2>Big intro courses can't see who is stuck</h2>
+      <p>Intro programming courses are some of the largest classes on campus. One instructor and a few TAs face a full lecture hall. In that room, the questions that matter are the hardest to answer:</p>
+      <ul class="clean">
+        <li><strong>Who is stuck right now?</strong> A student who is lost in week 3 rarely raises a hand in front of 200 people.</li>
+        <li><strong>Which idea didn't land?</strong> Clicker polls show one multiple-choice answer. They don't show whether students can write the loop.</li>
+        <li><strong>How do you grade code at this scale?</strong> Reading 200 short programs by hand takes days. By then, the class has moved on.</li>
+        <li><strong>How do you make new practice?</strong> Writing fresh, correct questions and coding tasks for every lecture takes hours the instructor doesn't have.</li>
+      </ul>
+      <p class="muted">The result: feedback arrives late, the quiet students fall behind first, and the instructor teaches to the students who talk.</p>
+    </div>
+  </section>
+
+  <section id="product">
+    <div class="wrap">
+      <div class="label"><b>02</b><i>THE PRODUCT</i></div>
+      <h2>One lecture PDF in. A live, graded class out.</h2>
+      <p>Classmode runs in the browser. The instructor uses a laptop and a projector. Students join on their phones with a QR code. They need no app install; they sign in with their school email or GitHub.</p>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 1 · AI WRITES THE SESSION</div>
+          <h3>Drop in a plain lecture PDF</h3>
+          <p>The instructor uploads ordinary lecture notes, picks a session type (lesson, quiz, exercise, warm-up or exam) and a difficulty from <em>easy</em> to <em>extreme</em>. They can add their own instructions, for example "end with a coding task on the accumulator pattern".</p>
+          <p>Gemini reads every page of the PDF, including code and tables, and drafts the whole session: steps, questions, explanations, starter code and tests.</p>
+        </div>
+        <figure><img src="img/pdf-1.jpg" alt="Page 1 of a plain black-on-white lecture PDF: Lecture 6, Lists, Loops, and Accumulators" loading="lazy" width="900" height="1165"><figcaption>The input: a plain lecture handout, nothing special.</figcaption></figure>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 2 · KEYS CHECKED BY PYTHON</div>
+          <h3>The answer key is run, not guessed</h3>
+          <p>Language models make arithmetic and tracing mistakes. So when an answer depends on running code ("what does this loop print?"), Classmode runs the Python and checks the key before the instructor sees it.</p>
+          <p>The instructor then reviews the draft, edits anything, and publishes. Nothing reaches students without that step.</p>
+        </div>
+        <figure><img src="img/02-generate.jpg" alt="Teacher view of the generated draft with steps, questions and a code task" loading="lazy" width="1600" height="900"><figcaption>The generated draft, ready for teacher review.</figcaption></figure>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 3 · EVERY QUESTION TYPE</div>
+          <h3>Questions and real code, in one step</h3>
+          <ul class="clean">
+            <li>Single choice.</li>
+            <li>Select all that apply, with partial credit.</li>
+            <li>Fill in the blank, as text or as a number with a tolerance.</li>
+            <li>Coding tasks in an in-browser Python editor, with starter code and self-checks.</li>
+          </ul>
+          <p>The instructor chooses the feedback mode. With instant feedback, a wrong answer becomes another try (3 attempts by default). Otherwise, answers are revealed when the step closes.</p>
+        </div>
+        <figure><img src="img/03-question-types.jpg" alt="A student phone showing single choice, select-all and fill-in-the-blank questions" loading="lazy" width="1600" height="900"><figcaption>A student's phone during the step.</figcaption></figure>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 4 · THE CLASS, LIVE</div>
+          <h3>See the room think</h3>
+          <p>The instructor's screen shows each question as the class answers it. The weakest question comes first, along with which wrong answer is most popular. That is the moment to stop and reteach.</p>
+          <p>The projector shows only anonymous totals: no names, no scores. Then the whole class's work lands as one shared attack on a pixel-art "class boss". Only improvement deals new damage, so resubmitting the same code earns nothing.</p>
+        </div>
+        <figure><img src="img/04-class-attack.jpg" alt="Projector view of the shared class attack on the boss" loading="lazy" width="1600" height="900"><figcaption>The projector: one shared attack, anonymous counts.</figcaption></figure>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 5 · AI GRADING</div>
+          <h3>Tests first, then a checklist review</h3>
+          <p>Every submission runs against doctests in a sandbox. Then AI reviews the code against a 39-item checklist: readability, design, correctness and testing. For each item it gives a verdict (pass, partial, fail or n/a) and a reason the student can read.</p>
+          <p>The model never picks the number. Code computes the score from the verdicts, and the instructor can override any grade.</p>
+        </div>
+        <figure><img src="img/05-ai-grading.jpg" alt="Score breakdown with automatic and review scores and per-item verdicts with reasons" loading="lazy" width="1600" height="900"><figcaption>What the student sees: a score breakdown and a reason for each verdict.</figcaption></figure>
+      </div>
+
+      <div class="feature">
+        <div>
+          <div class="step">STEP 6 · AUTO DEBRIEF</div>
+          <h3>The report writes itself</h3>
+          <p>When class ends, Classmode writes the debrief: the class average, the score bands, the hardest checks, what to reteach next time, and which students need a check-in.</p>
+          <p>Grades export as CSV or Markdown.</p>
+        </div>
+        <figure><img src="img/06-debrief.jpg" alt="Lesson debrief with class average, what to reteach and who needs help" loading="lazy" width="1600" height="900"><figcaption>The lesson debrief from the demo session.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="ai">
+    <div class="wrap">
+      <div class="label"><b>03</b><i>HOW WE USE AI</i></div>
+      <h2>AI does the slow work. People make the calls.</h2>
+      <p>We use AI where it saves the most time, and we put a check after every step where it can be wrong.</p>
+      <div class="grid2">
+        <div class="card">
+          <h3>AI drafts, Python verifies</h3>
+          <p>Gemini writes the session from the PDF. Code-dependent answer keys are run in Python before the instructor sees them. The instructor reviews and publishes.</p>
+        </div>
+        <div class="card y">
+          <h3>AI explains, code scores</h3>
+          <p>The review returns verdicts and reasons only. A fixed formula turns verdicts into a score. A malformed or incomplete review is rejected, not patched into a grade.</p>
+        </div>
+        <div class="card p">
+          <h3>The instructor has the last word</h3>
+          <p>Any grade can be overridden. Suspicions and uncertain integrity concerns go only to the instructor, never to the student.</p>
+        </div>
+        <div class="card c">
+          <h3>Privacy by default</h3>
+          <p>The projector never shows names or scores. Private or credentialed code is never sent to an AI provider; it waits for a teacher review instead.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="evidence">
+    <div class="wrap">
+      <div class="label"><b>04</b><i>WHAT WORKS TODAY</i></div>
+      <h2>Built, running, and measured</h2>
+      <p>Classmode is part of Gitzilla, which we built at HackPSU Fall 2026 and kept developing. It runs on our own server today.</p>
+      <div class="stats">
+        <div class="stat"><div class="n">200</div><div class="t">students per classroom, load-tested with 200 real WebSocket clients</div></div>
+        <div class="stat"><div class="n">39</div><div class="t">checklist items in each AI code review</div></div>
+        <div class="stat"><div class="n">5 × 5</div><div class="t">session types × difficulty levels</div></div>
+        <div class="stat"><div class="n">4</div><div class="t">UI languages: English, Chinese, Spanish, French</div></div>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Part</th><th>Status</th><th>Detail</th></tr></thead>
+          <tbody>
+            <tr><td>Course generation</td><td>Working</td><td>Native PDF input to Gemini, with a text fallback. A full lesson took 132 s in the demo.</td></tr>
+            <tr><td>Question types</td><td>Working</td><td>Single, multi-select (partial or exact scoring), fill-in-the-blank (text or numeric), coding tasks.</td></tr>
+            <tr><td>Code checks</td><td>Working</td><td>Doctests run in a Pyodide (WebAssembly) sandbox in a separate process with no network, 256 MB memory and a 20 s limit.</td></tr>
+            <tr><td>AI review</td><td>Working</td><td>About 20–30 s per submission. It runs in the background; test results show at once.</td></tr>
+            <tr><td>Live class view</td><td>Working</td><td>Per-question stats for the teacher; anonymous counts for the projector.</td></tr>
+            <tr><td>Debrief and export</td><td>Working</td><td>Automatic debrief; CSV and Markdown export.</td></tr>
+            <tr><td>Canvas integration</td><td>Planned</td><td>See the roadmap below. Not built yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="roadmap">
+    <div class="wrap">
+      <div class="label"><b>05</b><i>ROADMAP</i></div>
+      <h2>Next: Canvas</h2>
+      <p>Penn State teaches in Canvas. An instructor should not have to manage another roster or copy grades by hand.</p>
+      <div class="grid2">
+        <div class="card">
+          <h3>Today</h3>
+          <ul class="clean">
+            <li>Students enter the email from their Canvas account inside Classmode.</li>
+            <li>Instructors export grades with those emails and enter them in Canvas by hand.</li>
+          </ul>
+        </div>
+        <div class="card y">
+          <h3>Next</h3>
+          <ul class="clean">
+            <li><strong>LTI 1.3 launch:</strong> open Classmode from inside a Canvas course.</li>
+            <li><strong>Roster sync:</strong> the class list comes from Canvas.</li>
+            <li><strong>Grade passback:</strong> scores go straight to the Canvas gradebook.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="roadmap">
+        <div class="tag">PLANNED WORK · NOT SHIPPED YET</div>
+        <p style="margin:0">Canvas integration is a plan, not a feature. We show it so you can see where Classmode is going. Everything above this section is working software.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ask">
+    <div class="wrap">
+      <div class="label"><b>06</b><i>THE ASK</i></div>
+      <h2>Help us put it in front of a real class</h2>
+      <p class="quote">Every student seen. Every answer counted.</p>
+      <p>We want to run Classmode in one intro programming section, with an instructor who is willing to try it for a few lectures. From that pilot we want to learn three things:</p>
+      <ul class="clean">
+        <li>Does the live view change what the instructor does in the room?</li>
+        <li>Do quiet students who are behind get help earlier?</li>
+        <li>How much grading time does the AI review save, and how often do instructors override it?</li>
+      </ul>
+      <p>The Nittany AI Challenge would help us with the pilot, the Canvas integration, and the AI usage costs of a full class.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    Gitzilla Classmode · built at HackPSU Fall 2026 · <a href="https://gitzilla.wilflin.me">gitzilla.wilflin.me</a> · <a href="https://github.com/gfhdhytghd/Gitzilla">GitHub</a>
+  </div>
+</footer>
+
+</body>
+</html>
