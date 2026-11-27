@@ -38,6 +38,9 @@ export function createClassroomReviewer(options: {
   rootDir?: string; apiKey?: string; deepseekApiKey?: string; model?: string; fetch?: typeof fetch; timeoutMs?: number;
 } = {}) {
   const root = options.rootDir ?? fileURLToPath(new URL('../', import.meta.url));
+  // A full 39-item checklist review takes ~20-25 s on Gemini; 12 s timed out every real review.
+  const envTimeout = Number(process.env.CLASSROOM_REVIEW_TIMEOUT_MS);
+  const timeoutMs = options.timeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : 60000);
   return async (input: ReviewInput): Promise<AIReview> => {
     if (input.credentialed) return pendingReview('Private or credentialed GitHub submissions need a teacher review; code was not sent to an AI provider.');
     // No silent source truncation: a review must cover the submitted material.
@@ -52,12 +55,12 @@ ${JSON.stringify({ assignment: { title: input.step.title, instructions: input.st
     const apiKey = options.apiKey ?? await readProviderSetting(root, 'GEMINI_API_KEY', 'GEMINI-API-KEY');
     const model = options.model ?? process.env.CLASSROOM_REVIEW_MODEL ?? process.env.GEMINI_MODEL ?? 'gemini-3.8-flash';
     if (apiKey) {
-      try { return parseReview(await geminiJson(prompt, schema, { apiKey, model, api: 'generateContent', fetch: options.fetch, timeoutMs: options.timeoutMs ?? 12000 }), input.settings.checklist.length, `gemini:${model}`); }
+      try { return parseReview(await geminiJson(prompt, schema, { apiKey, model, api: 'generateContent', fetch: options.fetch, timeoutMs }), input.settings.checklist.length, `gemini:${model}`); }
       catch { /* Provider failures leave a visible pending review; do not log source or credentials. */ }
     }
     const deepseekApiKey = options.deepseekApiKey ?? await readProviderSetting(root, 'DEEPSEEK_API_KEY');
     if (deepseekApiKey) {
-      try { return parseReview(await deepseekJson(prompt, { apiKey: deepseekApiKey, fetch: options.fetch, timeoutMs: options.timeoutMs ?? 12000, maxTokens: 8192 }), input.settings.checklist.length, 'deepseek'); }
+      try { return parseReview(await deepseekJson(prompt, { apiKey: deepseekApiKey, fetch: options.fetch, timeoutMs, maxTokens: 8192 }), input.settings.checklist.length, 'deepseek'); }
       catch { /* A teacher can supply the review component when both providers fail. */ }
     }
     return pendingReview('AI review is unavailable. Automatic score is provisional until the teacher records a review.');
