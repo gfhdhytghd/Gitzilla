@@ -19,7 +19,7 @@ export const play: Scene = {
     el.append(
       h("h2.slide-h", null, "Your turn. ", h("em", null, "Play it yourself.")),
       h("div.play-qr", null, homeQr("play-qr-img")),
-      h("div.play-right", null, url, h("div.play-steps", null, ...steps), h("div.play-note", null, "no app · no account · any phone browser")),
+      h("div.play-right", null, url, h("div.play-steps", null, ...steps), h("div.play-note", null, "no app · sign in · any phone browser")),
       h("div.play-heroes", null, ...heroes),
     );
     clearOverQr(el, life);

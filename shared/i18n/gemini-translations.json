@@ -19903,11 +19903,11 @@
     "fr": "1. Scannez le code avec l’appareil photo de votre téléphone, ou ouvrez"
   },
   {
-    "id": "952feb66f0c39848",
-    "en": "2. Type your name. That’s it: no account or app needed.",
-    "zh": "2. 输入你的名字。就这样：不需要账号，也不用装应用。",
-    "es": "2. Escribe tu nombre. Eso es todo: no necesitas cuenta ni app.",
-    "fr": "2. Tapez votre nom. C’est tout : ni compte ni application."
+    "id": "39f5ff2c620fd63c",
+    "en": "2. Sign in with your email or GitHub, then type your name. No app needed.",
+    "zh": "2. 用邮箱或 GitHub 登录，然后输入你的名字。不用装应用。",
+    "es": "2. Inicia sesión con tu correo o GitHub y escribe tu nombre. No necesitas app.",
+    "fr": "2. Connectez-vous avec votre e-mail ou GitHub, puis tapez votre nom. Aucune application requise."
   },
   {
     "id": "362c5966669d44ec",

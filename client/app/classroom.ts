@@ -152,7 +152,7 @@ export function createClassroom(app: AppCtx): Screen {
     h('div.cr-join-text', null,
       h('p.cr-join-step', null, '1. Scan the code with your phone camera, or open'),
       h('p.cr-join-url', { translate: 'no' }, url.replace(/^https?:\/\//, '')),
-      h('p.cr-join-step', null, '2. Type your name. That’s it: no account or app needed.'),
+      h('p.cr-join-step', null, '2. Sign in with your email or GitHub, then type your name. No app needed.'),
       h('p.cr-join-code', null, h('span', null, 'Room code'), h('b', { translate: 'no' }, app.room))));
   const joinCard = h('section.cr-join', { 'data-testid': 'classroom-join-card' }, h('h2', null, 'Students: join on your phone or laptop'), joinBody());
   const joinOverlay = h('div.cr-join-overlay', { hidden: true, 'data-testid': 'classroom-join-overlay', onclick: (e: Event) => { if (e.target === joinOverlay) joinOverlay.hidden = true; } },
