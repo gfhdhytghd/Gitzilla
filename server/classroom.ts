@@ -16,6 +16,7 @@ export interface ClassroomSource {
   aiReview?: AIReview;
   source?: 'github' | 'in-app';
   files: { path: string; text: string }[];
+  existingFiles?: Set<string>;
   checks: { name: string; status: string; conclusion: string | null }[];
 }
 export interface SubmissionTicket { id: string; generation: number; revision: number }
@@ -92,7 +93,7 @@ export function classroomChecks(step: ClassroomPlan['steps'][number], source: Cl
     return step.checks.map(c => {
       if (c.kind === 'doctest') return { label: c.label, ...(source.doctests?.[c.id] ?? { passed: false, detail: 'doctest runner unavailable on this server' }) };
       const run = source.checks.find(r => r.name === c.path);
-      const passed = c.kind === 'ci' ? !inApp && run?.status === 'completed' && run.conclusion === 'success' : c.kind === 'file' ? files.has(c.path) : files.get(c.path)?.includes(c.text!) ?? false;
+      const passed = c.kind === 'ci' ? !inApp && run?.status === 'completed' && run.conclusion === 'success' : c.kind === 'file' ? files.has(c.path) || source.existingFiles?.has(c.path) === true : files.get(c.path)?.includes(c.text!) ?? false;
       return { label: c.label, passed, detail: c.kind === 'ci' ? `${c.path}: ${run ? `${run.status} / ${run.conclusion ?? 'pending'}` : 'not found on this commit'}` : `${c.path}: ${passed ? 'static evidence found' : 'required evidence not found in the analyzed archive'}` };
     });
 }
@@ -131,8 +132,9 @@ export class ClassroomSession {
     this.state = { plan: normalizeClassroomPlan(plan), phase: 'setup', stepIndex: 0, attempt: 1, deadline: null, remainingMs: null, serverTime: now(), raidEndsAt: null, bossHp: plan.steps.length * BOSS_HP_PER_STEP, bossMaxHp: plan.steps.length * BOSS_HP_PER_STEP, rows: [], rounds: [] };
   }
   roster(students: { id: string; name: string; connected: boolean }[]) {
+    const rows = new Map(this.state.rows.map(row => [row.id, row]));
     for (const s of students) {
-      const row = this.state.rows.find(r => r.id === s.id);
+      const row = rows.get(s.id);
       if (row) { row.name = s.name; row.connected = s.connected; }
       else this.state.rows.push({ ...s, status: 'empty', improvement: 0, damage: 0, totalDamage: 0, attempts: 0 });
     }
@@ -142,7 +144,11 @@ export class ClassroomSession {
   }
   publicState(audience: 'teacher' | 'student'): ClassroomState {
     if (audience !== 'teacher' && audience !== 'student') throw new Error('Choose a classroom state audience: teacher or student');
-    const state = structuredClone({ ...this.state, serverTime: this.hostPausedAt ?? this.now(), rows: [...this.state.rows].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.improvement - a.improvement || a.name.localeCompare(b.name)) });
+    const { plan, ...snapshot } = this.state;
+    const state = {
+      ...structuredClone({ ...snapshot, serverTime: this.hostPausedAt ?? this.now(), rows: [...snapshot.rows].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.improvement - a.improvement || a.name.localeCompare(b.name)) }),
+      plan: audience === 'teacher' ? structuredClone(plan) : studentPlan(plan, this.revealedStep()),
+    };
     state.summary = { roster: state.rows.length,
       submitted: state.rows.filter(row => row.status === 'submitted').length,
       connected: state.rows.filter(row => row.connected).length,
@@ -152,7 +158,6 @@ export class ClassroomSession {
     delete state.questionAnswered;
     if (state.phase === 'coding' || state.phase === 'paused') state.questionAnswered = this.questionLive().map(q => q.answered);
     if (audience === 'student') {
-      state.plan = studentPlan(state.plan, this.revealedStep());
       if (this.questionGradeHidden()) {
         for (const row of state.rows) {
           const codeScore = this.reports.get(row.id)?.codeScore;
@@ -216,7 +221,9 @@ export class ClassroomSession {
     return true;
   }
   privatePayload(id: string, teacher: boolean): { reports: Record<string, ClassroomReport>; errors: Record<string, string>; emails: Record<string, string> } {
-    const reports = [...this.reports].filter(([key]) => teacher || key === id).map(([key, report]) => {
+    const own = this.reports.get(id);
+    const visibleReports: Iterable<[string, ClassroomReport]> = teacher ? this.reports : own ? [[id, own]] : [];
+    const reports = Array.from(visibleReports, ([key, report]) => {
       if (teacher) return [key, structuredClone(report)] as const;
       const { files: _files, ...feedback } = report;
       if (this.state.plan.steps[this.state.stepIndex].questions?.length) {
@@ -240,7 +247,12 @@ export class ClassroomSession {
       if (feedback.aiReview) { const { concerns: _concerns, ...studentReview } = feedback.aiReview; feedback.aiReview = studentReview; }
       return [key, feedback] as const;
     });
-    return { emails: Object.fromEntries(Object.entries(this.emails).filter(([key]) => teacher || key === id)), reports: Object.fromEntries(reports), errors: Object.fromEntries([...this.errors].filter(([key]) => teacher || key === id)) };
+    const email = this.emails[id], error = this.errors.get(id);
+    return {
+      emails: teacher ? this.exportEmails() : email ? { [id]: email } : {},
+      reports: Object.fromEntries(reports),
+      errors: teacher ? Object.fromEntries(this.errors) : error ? { [id]: error } : {},
+    };
   }
   questionLive(): QuestionStat[] {
     return (this.state.plan.steps[this.state.stepIndex].questions ?? []).map(q => {
@@ -341,14 +353,15 @@ export class ClassroomSession {
     if (!this.restoreGrade(ticket.id)) this.row(ticket.id).status = this.reports.get(ticket.id)?.answers ? 'submitted' : 'error';
     this.errors.set(ticket.id, message.slice(0, 400));
   }
-  review(id: string, score: number, note: string) {
+  review(id: string, score: number | undefined, note: string) {
     if (!['coding', 'paused'].includes(this.state.phase)) throw new Error('Review scores before the class attacks');
     const report = this.reports.get(id);
     if (!report || this.pendingCode.has(id) || this.row(id).status !== 'submitted') throw new Error('Wait for this student to submit a commit');
-    if (!bounded(score, 0, 100)) throw new Error('Review score must be 0–100');
     const reviewNote = text(note, 'review note', 2000);
     const step = this.state.plan.steps[this.state.stepIndex];
     if (step.mode === 'questions' || (step.mode === 'mixed' && report.codeScore === undefined)) throw new Error('Submit code before reviewing the code part');
+    if (score === undefined) { report.teacherNote = reviewNote; return; }
+    if (!bounded(score, 0, 100)) throw new Error('Review score must be 0–100');
     const codeScore = this.state.plan.grading && report.automaticScore !== undefined ? blendedScore(report.automaticScore, score, this.state.plan.grading) : round(score);
     if (step.questions) report.codeScore = codeScore;
     report.score = stepScore(step, codeScore, report.questionScore);
@@ -366,7 +379,12 @@ export class ClassroomSession {
     if (action === 'attack' && ['coding', 'paused'].includes(s.phase)) { this.attack(); return; }
     if (action === 'next' && s.phase === 'feedback') { if (s.stepIndex + 1 >= s.plan.steps.length) { s.phase = 'complete'; return; } s.stepIndex++; s.attempt = 1; this.previous.clear(); this.open(false); return; }
     if (action === 'retry' && s.phase === 'feedback') { if (s.attempt >= 10) throw new Error('Maximum 10 attempts per step'); s.attempt++; this.open(); return; }
-    if (action === 'finish' && ['coding', 'paused', 'feedback'].includes(s.phase)) { if (this.pendingCode.size || s.rows.some(r => r.status === 'queued')) throw new Error('Wait for queued submissions'); s.phase = 'complete'; s.deadline = null; this.generation++; return; }
+    if (action === 'finish' && ['coding', 'paused', 'feedback'].includes(s.phase)) {
+      if (this.pendingCode.size || s.rows.some(r => r.status === 'queued')) throw new Error('Wait for queued submissions');
+      if (s.phase !== 'feedback' && s.rows.some(r => r.status === 'submitted')) this.attack(true);
+      s.phase = 'complete'; s.deadline = null; s.remainingMs = null; this.generation++;
+      return;
+    }
     throw new Error('That control is not available in this phase');
   }
   tick(): boolean {
@@ -416,7 +434,7 @@ export class ClassroomSession {
     for (const row of s.rows) { if (remember && row.score !== undefined) this.previous.set(row.id, row.score); row.status = 'empty'; delete row.score; delete row.reviewPending; row.damage = 0; row.improvement = 0; row.attempts = 0; }
     s.phase = 'coding'; s.notice = undefined; s.remainingMs = null; s.deadline = s.plan.steps[s.stepIndex].durationSec ? this.now() + s.plan.steps[s.stepIndex].durationSec * 1000 : null;
   }
-  private attack() {
+  private attack(recordOnly = false) {
     const s = this.state;
     if (this.pendingCode.size || s.rows.some(r => r.status === 'queued')) throw new Error('Wait for queued submissions before launching the raid');
     const submitted = s.rows.filter(r => r.status === 'submitted');
@@ -429,11 +447,11 @@ export class ClassroomSession {
       passed: reports.filter(report => report.checks[index]?.passed === true).length, total: reports.length })) : undefined;
     const roster = Math.max(1, s.rows.filter(row => row.connected || row.status === 'submitted').length), slice = s.bossMaxHp / s.plan.steps.length;
     const floor = s.stepIndex < s.plan.steps.length - 1 ? Math.max(1, round(s.bossMaxHp - slice * (s.stepIndex + 1))) : 0;
-    const available = Math.max(0, s.bossHp - floor);
+    const available = recordOnly ? 0 : Math.max(0, s.bossHp - floor);
     const measured = submitted.map(r => {
       const key = `${s.plan.steps[s.stepIndex].id}:${r.id}`;
       const before = this.credited.get(key) ?? 0, score = r.score ?? 0;
-      this.credited.set(key, Math.max(before, score));
+      if (!recordOnly) this.credited.set(key, Math.max(before, score));
       return { row: r, score, raw: slice / roster * Math.max(0, score - before) / 100 * CLASS_ATTACK_MULTIPLIER };
     });
     const rawTotal = measured.reduce((sum, attack) => sum + attack.raw, 0);
@@ -452,10 +470,12 @@ export class ClassroomSession {
       return { ...(step.questions && report ? { ...(step.mode === 'mixed' ? { codeScore: report.codeScore ?? 0 } : {}), questionScore: report.questionScore ?? 0,
         questionScores: Object.fromEntries(Object.entries(report.answers ?? {}).map(([id, answer]) => [id, answer.score ?? 0])) } : {}), id: r.id, name: r.name, score, improvement: r.improvement, damage, commit: r.commit!, ...(s.plan.grading ? { reviewPending: r.reviewPending === true } : {}) };
     });
-    const bossBefore = s.bossHp; s.bossHp = Math.max(floor, round(s.bossHp - damageUnits / 10));
+    const bossBefore = s.bossHp;
+    if (!recordOnly) s.bossHp = Math.max(floor, round(s.bossHp - damageUnits / 10));
     // Freeze the enrolled roster and anonymous measurements; later joins/kicks/retries cannot rewrite them.
     s.rounds.push({ stepId: step.id, attempt: s.attempt, at: this.now(), bossBefore, bossAfter: s.bossHp, attacks, roster,
+      ...(recordOnly ? { recordedOnFinish: true as const } : {}),
       ...(checkStats !== undefined ? { checkStats } : {}), ...(step.questions && reports.length === submitted.length ? { questionStats: this.questionLive() } : {}) });
-    s.phase = 'raid'; s.deadline = null; s.remainingMs = null; s.raidEndsAt = this.now() + 10000; this.generation++;
+    if (!recordOnly) { s.phase = 'raid'; s.deadline = null; s.remainingMs = null; s.raidEndsAt = this.now() + 10000; this.generation++; }
   }
 }

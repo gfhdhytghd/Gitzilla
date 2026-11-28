@@ -14,11 +14,12 @@ export function coursePdfPageLimit(): number {
   return limit;
 }
 /** Read the PDF with Poppler; never trust filename, client metadata or a /Count regex. */
-export async function validateCoursePdf(data: Uint8Array): Promise<number> {
+export async function validateCoursePdf(data: Uint8Array, signal?: AbortSignal): Promise<number> {
+  signal?.throwIfAborted();
   if (!data.byteLength || data.byteLength > MAX_COURSE_FILE_BYTES) throw new CourseSourceError(413, 'Course file exceeds 8 MB');
   const limit = coursePdfPageLimit();
   const pages = await new Promise<number>((resolve, reject) => {
-    const child = spawn('pdfinfo', ['-'], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } });
+    const child = spawn('pdfinfo', ['-'], { stdio: ['pipe', 'pipe', 'pipe'], signal, env: { ...process.env, LC_ALL: 'C' } });
     let output = '', settled = false;
     const finish = (error?: Error, count?: number) => {
       if (settled) return;
@@ -43,8 +44,8 @@ export async function validateCoursePdf(data: Uint8Array): Promise<number> {
   if (pages > limit) throw new CourseSourceError(413, `Course PDF exceeds ${limit} pages`);
   return pages;
 }
-export async function coursePdfFallbackText(data: Uint8Array): Promise<string> {
-  try { return await extractRubricText(data, 'course.pdf', 'application/pdf', MAX_COURSE_TEXT_BYTES); }
+export async function coursePdfFallbackText(data: Uint8Array, signal?: AbortSignal): Promise<string> {
+  try { return await extractRubricText(data, 'course.pdf', 'application/pdf', MAX_COURSE_TEXT_BYTES, signal); }
   catch (error) {
     if (error instanceof PdfTextLimitError) throw new CourseSourceError(413, 'Extracted course text exceeds 80000 UTF-8 bytes');
     throw new CourseSourceError(422, COURSE_TEXT_ERROR);

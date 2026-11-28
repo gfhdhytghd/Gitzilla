@@ -76,7 +76,7 @@ const rooms = new RoomServer(wss, {
   },
   getGithubIdentity: (request, session) => resolveGithubIdentity(request, session, getGithubToken),
   analyzeFiles,
-  analyzeClassroomSubmission: (repo, ref, token, needsChecks, checkPaths) => analyzeClassroomSubmission(repo, ref, token, fetch, needsChecks, checkPaths),
+  analyzeClassroomSubmission: (repo, ref, token, needsChecks, checkPaths, existenceOnly) => analyzeClassroomSubmission(repo, ref, token, fetch, needsChecks, checkPaths, existenceOnly),
   reviewClassroomSubmission: createClassroomReviewer(),
   // Lookups must not inherit an ambient PAT; credentials come only from this WS owner/player.
   analyzeRepo: (repo, options) => analyzeRepo(repo, { ...options, token: options?.token ?? '' }),

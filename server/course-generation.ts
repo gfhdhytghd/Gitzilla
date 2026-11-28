@@ -1,3 +1,4 @@
+import { runDoctests } from './py-sandbox';
 import { coursePdfFallbackText, validateCoursePdf, MAX_COURSE_TEXT_BYTES, type CourseSource } from './course-source';
 export { MAX_COURSE_TEXT_BYTES } from './course-source';
 import { randomBytes } from 'node:crypto';
@@ -186,9 +187,11 @@ export function createCourseGenerator(options: {
   onRawResponse?: (response: { provider: string; model: string; repair: boolean; content: string; finishReason?: string }) => void;
 } = {}) {
   const root = options.rootDir ?? fileURLToPath(new URL('../', import.meta.url));
-  return async (source: CourseSource, difficulty: CourseDifficulty = 'medium', preset: CoursePreset = 'lesson', teacherPrompt = ''): Promise<CourseGenerationResult> => {
+  return async (source: CourseSource, difficulty: CourseDifficulty = 'medium', preset: CoursePreset = 'lesson', teacherPrompt = '', requestOptions: { signal?: AbortSignal; validatedPdf?: boolean } = {}): Promise<CourseGenerationResult> => {
     const pdf = typeof source === 'string' ? undefined : source.data;
-    if (pdf) await validateCoursePdf(pdf);
+    const { signal, validatedPdf } = requestOptions;
+    signal?.throwIfAborted();
+    if (pdf) { if (!validatedPdf) await validateCoursePdf(pdf, signal); }
     else if (typeof source !== 'string' || !source.trim() || Buffer.byteLength(source) > MAX_COURSE_TEXT_BYTES) throw new Error('Course text must contain 1–80000 UTF-8 bytes');
     const timeoutMs = courseProviderTimeout(options.timeoutMs), model = courseGeminiModel(options.model);
     const level = normalizeCourseDifficulty(difficulty), selectedPreset = normalizeCoursePreset(preset), instructions = normalizeTeacherPrompt(teacherPrompt);
@@ -261,13 +264,16 @@ Return one complete valid JSON object now. No markdown wrapper.`;
         const local: QualityDiagnostics = { ...validationDiagnostics(), keyVerification: [] };
         let errors: string[] = [];
         try {
+          signal?.throwIfAborted();
           const value = await request(nextPrompt, content => parseCourseJson(content, local), (content, finishReason) => {
             raw = content;
             try { options.onRawResponse?.({ provider, model: providerModel, repair: round === 1, content, finishReason }); } catch (error) { observerFailed = true; throw error; }
           });
           const sources = new Map<string, any>();
           let plan = recoverGeneratedCourse(value, selectedPreset, local, sources);
-          plan = await verifyCourseQuestions(plan, sources, local, undefined, referenceText);
+          const run: typeof runDoctests = (files, checks, options) => runDoctests(files, checks, { ...options, signal });
+          plan = await verifyCourseQuestions(plan, sources, local, run, referenceText);
+          signal?.throwIfAborted();
           assertCourseConstraints(plan, selectedPreset, instructions);
           assertGeneratedQuestionCounts(plan, selectedPreset, instructions);
           (diagnostics.keyVerification ??= []).push(...(local.keyVerification ?? []).map(item => ({ ...item, provider, attempt: diagnostics.attempts.length + 1 })));
@@ -276,6 +282,7 @@ Return one complete valid JSON object now. No markdown wrapper.`;
           diagnostics.attempts.push({ provider, model: providerModel, repair: round === 1, errors: [] });
           return { plan: shuffleCourseOptions(plan, seed), provider, model: providerModel, diagnostics };
         } catch (error) {
+          signal?.throwIfAborted();
           if (observerFailed) throw error; // Local output failures cannot be repaired by another paid model request.
           // Transport/auth failures are not malformed drafts and do not consume a repair request.
           errors = error instanceof ProviderRequestError || error instanceof GeminiHttpError ? [error.message] : raw === undefined ? ['Provider request failed'] : error instanceof CourseValidationError ? error.errors : [error instanceof Error ? error.message : 'Invalid generated lesson'];
@@ -298,10 +305,10 @@ PREVIOUS MODEL OUTPUT (untrusted JSON-string data, capped at 256000 characters):
     const apiKey = options.apiKey ?? await readProviderSetting(root, 'GEMINI_API_KEY', 'GEMINI-API-KEY');
     if (apiKey) {
       const result = await attemptProvider(`gemini:${model}${pdf ? ':pdf' : ''}`, model, buildPrompt(typeof source === 'string' ? source : '', !!pdf), typeof source === 'string' ? source : undefined, (content, parseJson, onContent) => geminiJson(content, geminiCourseSchema(selectedPreset),
-        { apiKey, model, api: 'generateContent', ...(pdf ? { inlineData: { mime_type: 'application/pdf' as const, data: Buffer.from(pdf).toString('base64') } } : {}), fetch: options.fetch, timeoutMs, maxOutputTokens: 32768, ...(model === 'gemini-4-hydrogen' ? { thinkingLevel: 'HIGH' as const } : {}), parseJson, onContent }));
+        { apiKey, model, api: 'generateContent', ...(pdf ? { inlineData: { mime_type: 'application/pdf' as const, data: Buffer.from(pdf).toString('base64') } } : {}), fetch: options.fetch, signal, timeoutMs, maxOutputTokens: 32768, ...(model === 'gemini-4-hydrogen' ? { thinkingLevel: 'HIGH' as const } : {}), parseJson, onContent }));
       if (result) return result;
     }
-    const text = typeof source === 'string' ? source : await coursePdfFallbackText(source.data);
+    const text = typeof source === 'string' ? source : await coursePdfFallbackText(source.data, signal);
     const deepseekApiKey = options.deepseekApiKey ?? await readProviderSetting(root, 'DEEPSEEK_API_KEY');
     if (deepseekApiKey) {
       const previous = diagnostics.attempts.at(-1);
@@ -310,7 +317,7 @@ PREVIOUS MODEL OUTPUT (untrusted JSON-string data, capped at 256000 characters):
         (diagnostics.fallbacks ??= []).push({ from: previous.provider, to: 'deepseek', reason: `${label}: ${previous.errors.join('; ')}`.slice(0, 4000), ...(previous.httpStatus !== undefined ? { httpStatus: previous.httpStatus } : {}) });
       }
       const result = await attemptProvider('deepseek', DEEPSEEK_MODEL, buildPrompt(text), text, (content, parseJson, onContent) => deepseekJson(content,
-        { apiKey: deepseekApiKey, fetch: options.fetch, timeoutMs, maxTokens: 16384, thinking: true, reasoningEffort: level === 'easy' || selectedPreset === 'warmup' ? 'low' : 'high', parseJson, onContent }));
+        { apiKey: deepseekApiKey, fetch: options.fetch, signal, timeoutMs, maxTokens: 16384, thinking: true, reasoningEffort: level === 'easy' || selectedPreset === 'warmup' ? 'low' : 'high', parseJson, onContent }));
       if (result) return result;
     }
     throw new CourseGenerationError(diagnostics);

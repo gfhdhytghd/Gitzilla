@@ -46,6 +46,7 @@ async function geminiErrorMessage(response: Response, apiKey: string): Promise<s
 export async function geminiJson(prompt: string, schema: object, options: {
   apiKey: string; model: string; api: GeminiApi; timeoutMs?: number; maxOutputTokens?: number; thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH'; fetch?: typeof globalThis.fetch;
   inlineData?: { mime_type: 'application/pdf'; data: string };
+  signal?: AbortSignal;
   parseJson?: (text: string) => unknown;
   onContent?: (text: string, finishReason?: string) => void;
 }): Promise<unknown> {
@@ -55,7 +56,7 @@ export async function geminiJson(prompt: string, schema: object, options: {
     const url = interactions ? 'https://generativelanguage.googleapis.com/v1beta/interactions'
       : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(options.model)}:generateContent`;
     const response = await (options.fetch ?? globalThis.fetch)(url, {
-      method: 'POST', signal: controller.signal,
+      method: 'POST', signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': options.apiKey },
       body: JSON.stringify(interactions ? {
         model: options.model, input: prompt, store: false,
@@ -100,13 +101,14 @@ export const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 export const DEEPSEEK_MODEL = 'deepseek-flash';
 export async function deepseekJson(prompt: string, options: {
   apiKey: string; model?: string; timeoutMs?: number; maxTokens?: number; thinking?: boolean; reasoningEffort?: 'low' | 'high'; fetch?: typeof globalThis.fetch;
+  signal?: AbortSignal;
   parseJson?: (text: string) => unknown;
   onContent?: (text: string, finishReason?: string) => void;
 }): Promise<unknown> {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20000);
   try {
     const response = await (options.fetch ?? globalThis.fetch)(DEEPSEEK_URL, {
-      method: 'POST', signal: controller.signal,
+      method: 'POST', signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${options.apiKey}` },
       body: JSON.stringify({ model: options.model ?? DEEPSEEK_MODEL, thinking: { type: options.thinking ? 'enabled' : 'disabled' },
         ...(options.thinking ? { reasoning_effort: options.reasoningEffort ?? 'high' } : {}),

@@ -496,6 +496,8 @@ export class ClassroomMatch implements Match {
     this.emit({ type: abandoned ? 'defeat' : 'victory' });
   }
   private emit(event: GameEvent) { this.state.events.push(event); }
+  drainEvents(): GameEvent[] { return this.state.events.splice(0); }
+
   snapshot(): ClassroomState { const copy = structuredClone(this.state); this.state.events = []; return copy; }
   autopsy(): ClassroomAutopsy {
     this.updateLeader();

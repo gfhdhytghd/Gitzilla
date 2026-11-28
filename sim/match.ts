@@ -19,6 +19,7 @@ export interface Match {
   removePlayer(id: string): void;
   step(dt: number, inputs: Map<string, InputFrame>): void;
   snapshot(): MatchState;
+  drainEvents(): GameEvent[];
   autopsy(): Autopsy;
   readonly over: boolean;
 }
@@ -643,6 +644,8 @@ class ArenaMatch implements BattleMatch {
     this.state.status = victory ? 'victory' : 'defeat';
     this.emit({ type: victory ? 'victory' : 'defeat' });
   }
+  drainEvents(): GameEvent[] { return this.state.events.splice(0); }
+
   snapshot(): BattleState {
     const copy = structuredClone(this.state);
     // Parasites eat the visible shell, not the combat budget. Render health bars with

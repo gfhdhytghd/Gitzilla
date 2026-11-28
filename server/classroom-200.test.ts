@@ -108,7 +108,7 @@ describe('200-seat classroom delivery', () => {
     cleanup.push(() => rmSync(dir, {recursive:true,force:true}));
     await f.plan(teacher.s); await f.send(teacher.s,{t:'classroomControl',action:'start'});
     await vi.advanceTimersByTimeAsync(1000);
-    const save = vi.spyOn(RoomStore.prototype, 'save');
+    const save = vi.spyOn(RoomStore.prototype, 'saveInBackground').mockResolvedValue(undefined);
     await f.send(student.s,{t:'classroomAnswers',stepId:'questions',attempt:1,answers:{q:{choice:'yes'}}});
     await vi.advanceTimersByTimeAsync(250); expect(save).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(750); expect(save).toHaveBeenCalledTimes(1);

@@ -17,6 +17,10 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const CACHE_ROOT = join(ROOT, '.cache/analysis');
 const FALLBACK_ROOT = join(ROOT, 'data/fallback');
 const CACHE_TTL = 24 * 60 * 60 * 1000;
+const MEMORY_CACHE_LIMIT = 256;
+const DISK_CACHE_LIMIT = 1024;
+const STALE_CACHE_TTL = 7 * CACHE_TTL;
+let nextDiskPrune = 0;
 const memory = new Map<string, { profile: RepoProfile; expires: number; source: 'cache' | 'fallback' | 'synthetic' }>();
 interface AnalysisJob {
   promise: Promise<RepoProfile>;
@@ -99,6 +103,32 @@ async function loadCache(slug: string): Promise<{ profile: RepoProfile; fresh: b
   } catch { return null; }
 }
 
+async function pruneDiskCache(now: number) {
+  if (now < nextDiskPrune) return;
+  nextDiskPrune = now + 60 * 60 * 1000;
+  try {
+    const { readdir, unlink } = await import('node:fs/promises');
+    const entries: { file: string; modified: number }[] = [];
+    for (const owner of await readdir(CACHE_ROOT, { withFileTypes: true })) {
+      if (!owner.isDirectory()) continue;
+      const directory = join(CACHE_ROOT, owner.name);
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+        const file = join(directory, entry.name);
+        const info = await stat(file).catch(() => null);
+        if (info) entries.push({ file, modified: info.mtimeMs });
+      }
+    }
+    entries.sort((a, b) => b.modified - a.modified);
+    for (const [index, entry] of entries.entries()) {
+      if (index < DISK_CACHE_LIMIT && now - entry.modified < STALE_CACHE_TTL) continue;
+      // Recheck after scanning so a newly refreshed profile survives pruning.
+      const info = await stat(entry.file).catch(() => null);
+      if (info?.mtimeMs === entry.modified) await unlink(entry.file).catch(() => {});
+    }
+  } catch { /* Caches are optional, including on read-only hosts. */ }
+}
+
 export async function analyzeRepo(slugOrUrl: string, opts: { token?: string; onProgress?: ProgressCallback } = {}): Promise<RepoProfile> {
   const slug = normalizeSlug(slugOrUrl);
   const token = (opts.token ?? process.env.GITHUB_TOKEN)?.trim() || undefined;
@@ -106,9 +136,12 @@ export async function analyzeRepo(slugOrUrl: string, opts: { token?: string; onP
   const cacheKey = token ? `${slug}:${createHash('sha256').update(token).digest('hex')}` : slug;
   const cachedMemory = memory.get(cacheKey);
   if (cachedMemory && cachedMemory.expires > Date.now()) {
+    memory.delete(cacheKey);
+    memory.set(cacheKey, cachedMemory);
     replayProfileProgress(cachedMemory.profile, opts.onProgress, cachedMemory.source);
     return structuredClone(cachedMemory.profile);
   }
+  if (cachedMemory) memory.delete(cacheKey);
   let job = inFlight.get(cacheKey);
   if (!job) {
     // The microtask starts after every initial caller can register its own observer.
@@ -133,6 +166,7 @@ export async function analyzeRepo(slugOrUrl: string, opts: { token?: string; onP
               const file = join(CACHE_ROOT, `${slug}.json`);
               await mkdir(dirname(file), { recursive: true });
               await writeFile(file, JSON.stringify(profile) + '\n');
+              void pruneDiskCache(Date.now());
             } catch { /* A read-only cache must not stop the demo. */ }
           } catch {
             const known = cached ? undefined : fallbackProfiles().find(p => p.slug.toLowerCase() === slug);
@@ -142,6 +176,8 @@ export async function analyzeRepo(slugOrUrl: string, opts: { token?: string; onP
         }
         if (source !== 'live') replayProfileProgress(profile, emit, source);
         memory.set(cacheKey, { profile, expires: Date.now() + (profile.fallback ? 60_000 : CACHE_TTL), source: source === 'live' ? 'cache' : source });
+        for (const [key, entry] of memory) if (entry.expires <= Date.now()) memory.delete(key);
+        if (memory.size > MEMORY_CACHE_LIMIT) memory.delete(memory.keys().next().value!);
         return profile;
       }),
     };

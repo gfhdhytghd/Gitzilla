@@ -28,5 +28,5 @@ it('uses latest rounds across retries, stable ties, missing and kicked students,
   const csv = gradesExport(state, 'csv'), md = gradesExport(state, 'md');
   expect(csv).toContain('"A,""quoted"" | step"'); expect(csv).toContain(' (not recorded)');
   expect(csv).toContain('"missing","Absent","","","","","0","300","0"');
-  expect(md).toContain('launch the class attack'); expect(md).toContain('Unrecorded steps count 0'); expect(md).toContain('\\| step');
+  expect(md).toContain('Ending the lesson also records submitted grades'); expect(md).toContain('Unrecorded steps count 0'); expect(md).toContain('\\| step');
 });

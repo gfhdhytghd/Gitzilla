@@ -1,12 +1,11 @@
 import { onLocaleChange } from '../i18n';
 // Landing page (/): animated logo over a living arena backdrop, create room / big-screen room / join by code.
 import { toast } from "./app";
-import { createBackdrop } from "./backdrop";
+import type { Backdrop } from "./backdrop";
 import { fetchMe, login, logout } from "./github";
 import { createHallBoard } from "./hall";
 import { createMarkAnim } from "./logo";
 import { wordmark } from "./wordmark";
-import { demoBossKit, demoPlayerKit } from "./mock";
 import { audio } from "./sound";
 import { h, isTouchDevice, typeInto } from "./util";
 
@@ -44,12 +43,8 @@ async function createRoom(mock: boolean, mode: "battle" | "edu" | "pvp" = "battl
 }
 
 export function createLanding(opts: { go(room: string, screen?: boolean): void; mock: boolean }) {
-  const backdrop = createBackdrop({
-    dim: 0.45,
-    themeCycle: true,
-    boss: demoBossKit("lodash/lodash"),
-    heroes: ["facebook/react", "torvalds/linux", "pallets/flask", "rust-lang/rust"].map(demoPlayerKit),
-  });
+  let backdrop: Backdrop | undefined;
+  let destroyed = false;
   // lockup: the roaring pixel kaiju mark + the hand-drawn wordmark (beside it on wide screens, above it on phones)
   const stack = innerWidth < 700;
   const logo = createMarkAnim(stack ? 3 : innerHeight < 800 ? 4 : 5);
@@ -146,7 +141,6 @@ export function createLanding(opts: { go(room: string, screen?: boolean): void; 
   const el = h(
     "div.screen.landing",
     null,
-    backdrop.canvas,
     h("div.crt"),
     h(
       "main.landing-inner",
@@ -182,13 +176,24 @@ export function createLanding(opts: { go(room: string, screen?: boolean): void; 
     hall,
     h("footer.landing-foot", null, "HackPSU · tilt to move · tap to attack · swipe to dash · hold for your skill"),
   );
+  void Promise.all([import("./backdrop"), import("./mock")]).then(([{ createBackdrop }, { demoBossKit, demoPlayerKit }]) => {
+    if (destroyed) return;
+    backdrop = createBackdrop({
+      dim: 0.45,
+      themeCycle: true,
+      boss: demoBossKit("lodash/lodash"),
+      heroes: ["facebook/react", "torvalds/linux", "pallets/flask", "rust-lang/rust"].map(demoPlayerKit),
+    });
+    el.prepend(backdrop.canvas);
+  }).catch(() => { /* The backdrop is decorative. */ });
   return {
     el,
     destroy() {
       cancelType(); clearTimeout(tagTimer); stopLocale();
       document.removeEventListener("pointerup", onBackdrop, true);
       document.removeEventListener("keydown", onKey);
-      backdrop.destroy();
+      destroyed = true;
+      backdrop?.destroy();
       logo.destroy();
       el.remove();
     },

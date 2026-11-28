@@ -43,7 +43,7 @@ describe('course upload HTTP route', () => {
     const f = await fixture();
     const response = await f.upload(new Uint8Array(tinyPdf('Teach Python variables')), 'lesson.pdf');
     expect(response.status).toBe(200);
-    expect(f.generate).toHaveBeenCalledWith({ kind: 'pdf', data: expect.any(Uint8Array) }, 'medium', 'lesson', '');
+    expect(f.generate).toHaveBeenCalledWith({ kind: 'pdf', data: expect.any(Uint8Array) }, 'medium', 'lesson', '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
   it('returns 413 when a PDF exceeds the server page limit', async () => {
     const f = await fixture();
@@ -59,7 +59,7 @@ describe('course upload HTTP route', () => {
     for (const name of ['lesson.md', 'lesson.txt']) {
       const response = await f.upload('éducation\n# Python', name);
       expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ preview: true, provider: 'mock', plan: { steps: expect.any(Array) } });
-      expect(f.generate).toHaveBeenLastCalledWith('éducation\n# Python', 'medium', 'lesson', '');
+      expect(f.generate).toHaveBeenLastCalledWith('éducation\n# Python', 'medium', 'lesson', '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     }
     expect(f.guard).toHaveBeenCalledWith('ABCD', 'owner');
   });
@@ -107,13 +107,13 @@ describe('course difficulty HTTP contract', () => {
     const f = await fixture();
     const response = await f.upload('Teach a concept', 'lesson.txt', {}, 'POST', difficulty);
     expect(response.status).toBe(200);
-    expect(f.generate).toHaveBeenCalledWith('Teach a concept', difficulty, 'lesson', '');
+    expect(f.generate).toHaveBeenCalledWith('Teach a concept', difficulty, 'lesson', '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(await response.json()).toMatchObject({ difficulty, preview: true, provider: 'mock' });
   });
   it('defaults an absent difficulty to medium', async () => {
     const f = await fixture(); const response = await f.upload();
     expect(response.status).toBe(200);
-    expect(f.generate).toHaveBeenCalledWith('# Teach Python', 'medium', 'lesson', '');
+    expect(f.generate).toHaveBeenCalledWith('# Teach Python', 'medium', 'lesson', '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(await response.json()).toHaveProperty('difficulty', 'medium');
   });
   it.each(['', 'Easy', 'MEDIUM', 'very_hard', 'extremely-hard', ' hard ', 'unknown', 'null', 'toString', '__proto__'])('rejects invalid difficulty %j before generating', async difficulty => {
@@ -158,7 +158,7 @@ describe('course preset and teacher prompt HTTP contract', () => {
     const response = await f.upload('Reference material', 'lesson.txt', {}, 'POST', 'hard', preset);
     expect(response.status).toBe(200);
     const body = await response.json(); expect(body).toMatchObject({ preset, difficulty: 'hard', preview: true });
-    expect(generated).toHaveBeenCalledWith('Reference material', 'hard', preset, '');
+    expect(generated).toHaveBeenCalledWith('Reference material', 'hard', preset, '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     const step = body.plan.steps[0];
     if (preset === 'quiz' || preset === 'warmup') {
       expect(step).toMatchObject({ mode: 'questions', answerFeedback: 'after-close', revealAnswers: 'after-raid' });
@@ -172,7 +172,7 @@ describe('course preset and teacher prompt HTTP contract', () => {
   it('defaults preset to lesson and teacher instructions to empty', async () => {
     const f = await fixture(); const response = await f.upload();
     expect(await response.json()).toMatchObject({ preset: 'lesson', difficulty: 'medium' });
-    expect(f.generate).toHaveBeenCalledWith('# Teach Python', 'medium', 'lesson', '');
+    expect(f.generate).toHaveBeenCalledWith('# Teach Python', 'medium', 'lesson', '', expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
   it.each(['', 'Quiz', 'unknown', ' quiz ', '__proto__'])('rejects invalid preset %j before generation', async preset => {
     const f = await fixture(); const response = await f.upload('Reference', 'lesson.txt', {}, 'POST', undefined, preset);
@@ -181,7 +181,7 @@ describe('course preset and teacher prompt HTTP contract', () => {
   });
   it.each(['', 'Focus on arrays + sets. 用中文讲解。', 'Keep %2B literal, use 100% material.', 'x'.repeat(2000), '中'.repeat(2000)])('decodes and forwards teacher instructions', async teacherPrompt => {
     const f = await fixture(); const response = await f.upload('Reference', 'lesson.txt', { 'X-Course-Prompt': encodeURIComponent(teacherPrompt) });
-    expect(response.status).toBe(200); expect(f.generate).toHaveBeenCalledWith('Reference', 'medium', 'lesson', teacherPrompt);
+    expect(response.status).toBe(200); expect(f.generate).toHaveBeenCalledWith('Reference', 'medium', 'lesson', teacherPrompt, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
   it.each(['%', '%E0%A4%A', '%FF', encodeURIComponent('x'.repeat(2001)), encodeURIComponent('中'.repeat(2001))])('rejects malformed or oversized teacher prompt headers', async encoded => {
     const f = await fixture(); const response = await f.upload('Reference', 'lesson.txt', { 'X-Course-Prompt': encoded });
@@ -312,4 +312,26 @@ describe('native PDF provider integration', () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(plan) } }] })));
     await expect(createCourseGenerator({ apiKey: '', deepseekApiKey: 'mock', fetch: fetcher })({ kind: 'pdf', data: tinyPdf('Bubble Sort - Sample Solution') }, 'easy', 'quiz', 'Exactly 1 question.')).rejects.toThrow('invalid lesson');
   });
+});
+
+it('aborts generation when the upload client disconnects', async () => {
+  let notifyStarted!: () => void, notifyCancelled!: () => void;
+  const started = new Promise<void>(resolve => { notifyStarted = resolve; });
+  const cancelled = new Promise<void>(resolve => { notifyCancelled = resolve; });
+  const f = await fixture(async (_source, _difficulty, _preset, _prompt, options) => {
+    notifyStarted();
+    await new Promise<void>(resolve => options!.signal!.addEventListener('abort', () => {
+      notifyCancelled();
+      resolve();
+    }, { once: true }));
+    return { plan: defaultClassroomPlan(), provider: 'mock' };
+  });
+  const controller = new AbortController();
+  const upload = fetch(f.base + '/api/course/generate?room=abcd&filename=lesson.md', {
+    method: 'POST', headers: { 'X-Room-Token': 'owner' }, body: 'Teach Python', signal: controller.signal,
+  }).catch(error => error);
+  await started;
+  controller.abort();
+  expect(await upload).toMatchObject({ name: 'AbortError' });
+  await cancelled;
 });

@@ -109,6 +109,7 @@ export interface ClassroomTotals {
   average: number; median: number; bands: [number, number, number]; // <50, 50..79.9, >=80
 }
 export interface ClassroomRound {
+  recordedOnFinish?: true;
   stepId: string; attempt: number; at: number; bossBefore: number; bossAfter: number;
   attacks: ClassroomAttack[];
   // Non-teacher projections contain only the viewer's own attack, plus anonymous totals.
@@ -124,6 +125,7 @@ export interface ClassroomReport {
   files?: InAppFile[];            // in-app submissions: the submitted files (teacher's read-only viewer; never public)
   score: number; improvement: number; checks: { label: string; passed: boolean; detail: string }[];
   criteria: CriterionResult[]; advice: string[];
+  teacherNote?: string;
   teacherReview?: { score: number; note: string };
   automaticScore?: number;
   aiReview?: AIReview;

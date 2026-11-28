@@ -21,6 +21,9 @@ export async function handleCourseRoute(req: IncomingMessage, res: ServerRespons
     const denial = rooms.courseGenerationError(code, token);
     if (denial) throw new CourseError(denial.status, denial.error);
   };
+  const lifetime = new AbortController();
+  const onClose = () => lifetime.abort();
+  res.once('close', onClose);
   try {
     authorize();
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); throw new CourseError(405, 'Method not allowed'); }
@@ -55,7 +58,7 @@ export async function handleCourseRoute(req: IncomingMessage, res: ServerRespons
     let source: CourseSource;
     const pdf = /\.pdf$/i.test(filename) || mime === 'application/pdf' || body.subarray(0, 5).toString() === '%PDF-';
     if (pdf) {
-      await validateCoursePdf(body);
+      await validateCoursePdf(body, lifetime.signal);
       source = { kind: 'pdf', data: body };
     } else {
       try { source = new TextDecoder('utf-8', { fatal: true }).decode(body); }
@@ -65,13 +68,15 @@ export async function handleCourseRoute(req: IncomingMessage, res: ServerRespons
     }
     authorize();
     let result;
-    try { result = await generate(source, difficulty, preset, teacherPrompt); result = { ...result, plan: validateGeneratedCourse(result.plan, preset, teacherPrompt) }; assertGeneratedQuestionCounts(result.plan, preset, teacherPrompt); }
+    try { result = await generate(source, difficulty, preset, teacherPrompt, { signal: lifetime.signal, validatedPdf: pdf }); result = { ...result, plan: validateGeneratedCourse(result.plan, preset, teacherPrompt) }; assertGeneratedQuestionCounts(result.plan, preset, teacherPrompt); }
     catch (error) { if (error instanceof CourseSourceError) throw error; throw new CourseError(503, 'AI course generation failed. Retry or edit the lesson manually. No draft was applied.'); }
+    if (lifetime.signal.aborted) return true;
     authorize(); // Ownership or lesson phase can change while the provider runs.
     reply(res, 200, { ...result, difficulty, preset, preview: true });
   } catch (error) {
+    if (lifetime.signal.aborted) return true;
     req.resume();
     reply(res, (error instanceof CourseError || error instanceof CourseSourceError) ? error.status : 400, { error: (error instanceof CourseError || error instanceof CourseSourceError) ? error.message : 'Course upload failed. Retry the upload.' });
-  }
+  } finally { res.off('close', onClose); }
   return true;
 }

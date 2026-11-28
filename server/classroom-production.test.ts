@@ -159,7 +159,7 @@ describe('classroom production boundaries', () => {
     p.steps[0].checks = [{id:'file',kind:'file',path:'data.csv',label:'Data'},{id:'text',kind:'contains',path:'docs/notes.md',text:'answer',label:'Notes'},{id:'ci',kind:'ci',path:'unit',label:'Tests'}];
     await f.send(teacher,{t:'classroomPlan',plan:p}); await f.send(teacher,{t:'classroomControl',action:'start'});
     await f.send(student,{t:'classroomSubmit',repo:'demo/repo'});
-    expect(analyze).toHaveBeenCalledWith('demo/repo','HEAD','',true,['data.csv','docs/notes.md']);
+    expect(analyze).toHaveBeenCalledWith('demo/repo','HEAD','',true,['data.csv','docs/notes.md'],['data.csv']);
   });
   it('S5 rejects UTF-8 submissions over two MiB and pre-hello frames over 256 KiB', async () => {
     const f = fixture(), student = await f.join();

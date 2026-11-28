@@ -147,7 +147,7 @@ it.skipIf(process.env.ROOM_RESTART_TEST !== '1')('recovers real main.ts processe
     expect((await closed)[0]).toBe(4002);
     await until(() => restoredTeacher.lobby()?.players.length === 0);
     closed = once(restoredTeacher.ws, 'close'); restoredTeacher.send({ t: 'leave' }); await closed;
-    expect(await (await fetch(fourth.base + '/api/room/' + classroom)).json()).toEqual({ exists: false, players: 0, phase: null });
+    expect(await (await fetch(fourth.base + '/api/room/' + classroom)).json()).toEqual({ exists: false, players: 0, phase: null, mode: null });
     await stop(fourth.child);
     const fifth = await boot();
     for (const resume of [studentA.welcome.token, teacher.welcome.token]) {
@@ -156,7 +156,7 @@ it.skipIf(process.env.ROOM_RESTART_TEST !== '1')('recovers real main.ts processe
       ws.send(JSON.stringify({ t: 'hello', room: classroom, role: resume === teacher.welcome.token ? 'screen' : 'player', resume }));
       expect((await denied)[0]).toBe(4002);
     }
-    expect(await (await fetch(fifth.base + '/api/room/' + classroom)).json()).toEqual({ exists: false, players: 0, phase: null });
+    expect(await (await fetch(fifth.base + '/api/room/' + classroom)).json()).toEqual({ exists: false, players: 0, phase: null, mode: null });
 
   } finally {
     for (const socket of sockets) socket.terminate();

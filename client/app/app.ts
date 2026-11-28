@@ -54,3 +54,23 @@ export function toast(msg: string, kind: "err" | "ok" | "info" = "info", ms = 32
 
 export const isOwner = (app: AppCtx) => !!app.lobby && !!app.you && app.lobby.ownerId === app.you;
 export const joinUrl = (room: string) => `${location.origin}/r/${room}`;
+
+/** Full-screen terminal error with a way back to the landing page. */
+export function fatalScreen(title: string, detail: string): HTMLElement {
+  return h(
+    "div.screen.fatal",
+    { "data-testid": "fatal" },
+    h(
+      "div.term-window",
+      null,
+      h("div.term-title.err", null, h("span.dots", null, "● ● ●"), " gitzilla: error"),
+      h(
+        "div.term-body",
+        null,
+        h("div.red", null, `fatal: ${title}`),
+        h("div.dim", null, detail),
+        h("a.btn.btn-primary", { href: "/", "data-testid": "back-home" }, "$ cd ~  (back to start)"),
+      ),
+    ),
+  );
+}

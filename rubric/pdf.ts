@@ -4,11 +4,12 @@ const fallback = 'Please upload a .md or .txt file, or paste the rubric text.';
 export class PdfTextLimitError extends Error {}
 
 /** Node-only adapter; keep this import out of student browser bundles. */
-export async function extractRubricText(data: Uint8Array, filename = '', contentType = '', maxBytes = 1024 * 1024): Promise<string> {
+export async function extractRubricText(data: Uint8Array, filename = '', contentType = '', maxBytes = 1024 * 1024, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   const isPdf = /\.pdf$/i.test(filename) || /application\/pdf/i.test(contentType) || new TextDecoder().decode(data.subarray(0, 5)) === '%PDF-';
   if (!isPdf) return new TextDecoder().decode(data);
   return new Promise<string>((resolve, reject) => {
-    const child = spawn('pdftotext', ['-layout', '-', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn('pdftotext', ['-layout', '-', '-'], { stdio: ['pipe', 'pipe', 'pipe'], signal });
     const chunks: Buffer[] = [];
     let bytes = 0, limited = false;
     const timeout = setTimeout(() => { child.kill(); reject(new Error(`PDF text extraction timed out. ${fallback}`)); }, 10_000);

@@ -16,7 +16,7 @@ export function classroomExport(state: ClassroomState, format: 'csv' | 'md', lan
   const tr = (s: string) => translate(s, lang);
   const plan = localizeClassroomPlan(state.plan, lang);
   const questionColumns = state.plan.steps.flatMap((s, i) => (s.questions ?? []).map(q => ({ stepId: s.id, id: q.id, header: `s${i + 1}-${q.id}` })));
-  const frozen = state.rounds.flatMap(r => r.attacks.map(a => ({ stepId: r.stepId, attack: a as QuestionAttack })));
+  const frozen = state.rounds.flatMap(r => r.attacks.map(a => ({ stepId: r.stepId, attack: a as QuestionAttack, recordedOnFinish: r.recordedOnFinish })));
   const questionValues = (i: number) => questionColumns.map(q => q.stepId === frozen[i].stepId ? frozen[i].attack.questionScores?.[q.id] ?? '' : '');
   const records = state.rounds.flatMap(round => round.attacks.map(a => [round.stepId, round.attempt, new Date(round.at).toISOString(), a.id, a.name, emails[a.id] ?? '', a.commit, a.score, a.improvement, a.damage, ...(state.plan.grading ? [a.reviewPending ? 'provisional: review pending' : 'reviewed'] : [])]));
   const headers = ['step', 'attempt', 'time', 'student_id', 'student', 'email', 'commit', 'score', 'improvement', 'damage', ...(state.plan.grading ? ['review_status'] : [])];
@@ -26,7 +26,7 @@ export function classroomExport(state: ClassroomState, format: 'csv' | 'md', lan
     // roster-only students and students who left after a recorded attack.
     const overallHeaders = ['row_type', 'overall_score', 'overall_total', 'overall_max', 'overall_status', 'overall_score_definition'];
     const definition = 'Average of latest recorded score per planned step (0-100); missing/unrecorded steps count 0; retries replace earlier scores';
-    const attempts = records.map((row, i) => [...row, 'attack', '', '', '', '', '', ...questionValues(i)]);
+    const attempts = records.map((row, i) => [...row, frozen[i].recordedOnFinish ? 'graded' : 'attack', '', '', '', '', '', ...questionValues(i)]);
     const summaries = grades.students.map(s => [
       '', '', '', s.id, s.name, emails[s.id] ?? '', '', '', '', '',
       ...(state.plan.grading ? [''] : []),
@@ -47,6 +47,6 @@ export function gradesExport(state: ClassroomState, format: 'csv' | 'md', emails
   const headers = ['student_id', 'student', 'email', ...grades.steps.map(s => s.title + (s.recorded ? '' : ' (not recorded)')), 'total', 'max', 'average', ...partColumns.map(c => c.header), ...(state.plan.grading ? ['review_status'] : [])];
   const rows = grades.students.map(s => [s.id, s.name, emails[s.id] ?? '', ...s.steps, s.total, s.max, s.average, ...partColumns.map(c => s.parts?.[c.i][c.part] ?? (c.part === 'code' && (state.plan.steps[c.i].mode ?? 'code') === 'code' ? s.steps[c.i] : '')), ...(state.plan.grading ? [s.provisional?.some(Boolean) ? 'provisional: review pending' : 'reviewed'] : [])]);
   if (format === 'csv') return [headers, ...rows].map(row => row.map(csv).join(',')).join('\r\n') + '\r\n';
-  return 'Unrecorded steps count 0. The teacher must launch the class attack before finishing a step to record it.\n\n' +
+  return 'Unrecorded steps count 0. The class attack records the current step. Ending the lesson also records submitted grades for the current step.\n\n' +
     `| ${headers.map(md).join(' | ')} |\n|${headers.map(() => '---').join('|')}|\n` + rows.map(row => `| ${row.map(md).join(' | ')} |`).join('\n') + '\n';
 }

@@ -2,6 +2,7 @@ import type { Locale } from '../shared/i18n/locale';
 import type { ClassroomState } from '../shared/classroom';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { GameMode, LobbyPlayer, LobbyState, RepoProfile, Role, Rubric } from '../shared/types.ts';
 
@@ -39,6 +40,7 @@ export interface SavedRoom {
 
 export class RoomStore {
   revokedTokens: string[] = [];
+  private revision = 0;
   constructor(private file: string) {}
 
   load(): SavedRoom[] {
@@ -57,7 +59,21 @@ export class RoomStore {
     }
   }
 
+  async saveInBackground(rooms: SavedRoom[], revokedTokens: string[]): Promise<void> {
+    const revision = ++this.revision;
+    const contents = JSON.stringify({ version: 1, rooms, revokedTokens }) + '\n';
+    const temporary = `${this.file}.${randomUUID()}.tmp`;
+    try {
+      await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+      if (revision !== this.revision) return;
+      await writeFile(temporary, contents, { mode: 0o600 });
+      // A newer or synchronous save can supersede this write while I/O is pending.
+      if (revision === this.revision) renameSync(temporary, this.file);
+    } finally { await rm(temporary, { force: true }); }
+  }
+
   save(rooms: SavedRoom[], revokedTokens: string[] = []): void {
+    this.revision++;
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     const temporary = `${this.file}.${randomUUID()}.tmp`;
     try {

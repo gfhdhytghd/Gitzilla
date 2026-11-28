@@ -32,6 +32,19 @@ describe('classroom GitHub boundary',()=>{
     expect(result.files.filter(f=>paths.includes(f.path))).toEqual(evidence);
     expect(result.profile).toEqual(baseline.profile);
   });
+  it('recovers evidence omitted by the archive at the immutable commit', async () => {
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/commits/HEAD')) return json({ sha });
+      if (url.includes('codeload')) return new Response(new Uint8Array(body));
+      if (url.endsWith('/contents/data.bin?ref=' + sha)) return json({ type: 'file', encoding: 'none' });
+      if (url.endsWith('/contents/notes.md?ref=' + sha)) return json({ type: 'file', encoding: 'base64', content: 'YW5zd2Vy' });
+      return json({});
+    }) as typeof fetch;
+    const result = await analyzeClassroomSubmission('demo/repo', 'HEAD', '', fetcher, false, ['data.bin', 'notes.md'], ['data.bin']);
+    expect(result.existingFiles).toEqual(new Set(['data.bin']));
+    expect(result.files).toContainEqual({ path: 'notes.md', text: 'answer' });
+  });
   it('fails closed when commit resolution is forbidden without downloading fallback data',async()=>{
     const fetcher=vi.fn(async()=>new Response('',{status:403})) as typeof fetch;
     await expect(analyzeClassroomSubmission('demo/repo','main','',fetcher)).rejects.toThrow('403');expect(fetcher).toHaveBeenCalledTimes(1);

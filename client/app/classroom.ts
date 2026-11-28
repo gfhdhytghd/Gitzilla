@@ -567,7 +567,8 @@ export function createClassroom(app: AppCtx): Screen {
           : !teacher() ? h('p', null, isReveal ? 'Your answers, the correct answers and explanations are with the questions.' : 'Your score so far, from the answers you checked.') : document.createTextNode(''),
         report.improvement && !hideQ ? h('p', null, report.improvement > 0 ? `↑ +${num(report.improvement)} from your last submission round` : `${num(report.improvement)} from your last submission round`) : document.createTextNode(''),
         answersView ?? document.createTextNode(''),
-        report.teacherReview ? h('p.cr-teacher-note', null, `Teacher review: ${report.teacherReview.note}`) : document.createTextNode(''));
+        report.teacherNote ? h('p.cr-teacher-note', null, report.teacherNote) : document.createTextNode(''),
+      report.teacherReview ? h('p.cr-teacher-note', null, `Teacher review: ${report.teacherReview.note}`) : document.createTextNode(''));
       if (teacher() && ['coding', 'paused'].includes(state?.phase ?? '')) {
         const score = h('input', { type: 'number', value: report.teacherReview?.score ?? report.score, min: 0, max: 100, 'aria-label': 'Reviewed score', 'data-testid': 'classroom-review-score' }) as HTMLInputElement;
         const note = h('input', { placeholder: 'Explain the score change', maxlength: 2000, 'aria-label': 'Review note', 'data-testid': 'classroom-review-note' }) as HTMLInputElement;
@@ -608,6 +609,7 @@ export function createClassroom(app: AppCtx): Screen {
       localAdvice.length ? h('ul.cr-advice', null, ...localAdvice.map(a => h('li', null, a))) : document.createTextNode(''),
       !localAdvice.length && report.checks.some(c => !c.passed) ? h('p', null, t('Fix the missing checks above and submit again.')) : document.createTextNode(''),
       h('details.cr-measurements', null, h('summary', null, 'See the measured rubric evidence'), ...rows, ...rawChecks),
+      report.teacherNote ? h('p.cr-teacher-note', null, report.teacherNote) : document.createTextNode(''),
       report.teacherReview ? h('p.cr-teacher-note', null, `Teacher review: ${report.teacherReview.note}`) : document.createTextNode(''),
       answersView ?? document.createTextNode(''));
     if (report.automaticScore !== undefined) {
@@ -768,6 +770,7 @@ export function createClassroom(app: AppCtx): Screen {
     setText(bossMessage, s?.phase === 'raid' ? hp <= 0 ? 'Boss defeated. Keep building.' : 'Your code is making the attack. No controller needed.' : s?.phase === 'feedback' ? 'Review the evidence. Improve your next commit.' : s?.phase === 'complete' ? hp <= 0 ? 'Boss defeated. Keep building.' : 'Lesson complete. Every improvement moved the class forward.' : 'Push a better version. Bring the whole class closer.');
     const impact = last ? Math.max(0, last.bossBefore - last.bossAfter) : 0;
     setText(attackTotal, !last ? 'The first class attack is waiting.'
+      : last.recordedOnFinish ? 'Submitted grades were recorded when the lesson ended.'
       : stage && !stage.impact ? 'The class attack is landing…'
       : impact > 0 ? `Class impact: ${num(impact)} damage`
       : last.bossBefore <= 0 ? 'Class impact: 0 damage (the boss was already defeated)'
@@ -995,14 +998,14 @@ export function createClassroom(app: AppCtx): Screen {
           : row.status === 'submitted' ? h('span.cr-checks-chip', { title: 'evidence checks passed (static, not run)' }, rep?.checks.length ? `checks ${passed}/${rep.checks.length}` : `${int(row.score ?? 0)}`)
           : h('span.cr-none', { 'aria-label': 'no result yet' }, '·');
         const result = shown && projectorSafe && !shown.classList.contains('cr-none') ? hiddenChip(shown, row.name) : shown;
-        const verdict = (label: string, test: string, title: string, score: (s: number) => number, note: string) =>
-          h('button.cr-verdict', { type: 'button', 'data-testid': `classroom-verdict-${test}-${row.id}`, title, onclick: (e: Event) => { e.stopPropagation(); app.conn.send({ t: 'classroomReview', playerId: row.id, score: score(rep!.score), note }); } }, label);
+        const verdict = (label: string, test: string, title: string, score: (s: number) => number | undefined, note: string) =>
+          h('button.cr-verdict', { type: 'button', 'data-testid': `classroom-verdict-${test}-${row.id}`, title, onclick: (e: Event) => { e.stopPropagation(); app.conn.send({ t: 'classroomReview', playerId: row.id, score: score(rep!.codeScore ?? rep!.score), note }); } }, label);
         // ✓ / ✗ / ? judge whether code works: not for a questions-only step (the score override sits in the review panel)
         const verdicts = canReview && row.status === 'submitted' && rep && !reviewed && stepMode(s?.plan.steps[s.stepIndex]) !== 'questions'
           ? h('span.cr-verdicts', null,
               verdict('✓', 'works', 'Works: it does the task (100)', () => 100, 'Works ✓'),
               verdict('✗', 'notyet', 'Not yet: it doesn’t do the task yet (max 40)', sc => Math.min(sc, 40), 'Not yet: compare your output with the task.'),
-              verdict('?', 'ask', 'Ask me: let’s talk about it (score unchanged)', sc => sc, 'Ask me about this one.'))
+              verdict('?', 'ask', 'Ask me: let’s talk about it (score unchanged)', () => undefined, 'Ask me about this one.'))
           : null;
         // teacher console only (never the projector window or a class-facing screen): remove, confirmed inline
         const canRemove = owner && !projectorView && row.id !== app.you;

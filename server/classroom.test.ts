@@ -16,6 +16,20 @@ function lesson() {
   return {s, advance:(ms:number)=>{time+=ms;}, plan};
 }
 describe('staged classroom lesson',()=>{
+  it('keeps a note-only review out of scoring and exports the grade on finish without a raid', () => {
+    const {s} = lesson();
+    s.control('start');
+    s.accept(s.begin('a', 'demo/repo'), source);
+    const { score } = s.privatePayload('a', true).reports.a;
+    s.review('a', undefined, 'Ask me about this result');
+    expect(s.privatePayload('a', false).reports.a).toMatchObject({ score, teacherNote: 'Ask me about this result' });
+    expect(s.privatePayload('a', true).reports.a.teacherReview).toBeUndefined();
+    const hp = s.state.bossHp;
+    s.control('finish');
+    expect(s.state).toMatchObject({ phase: 'complete', bossHp: hp, raidEndsAt: null });
+    expect(s.state.rounds[0]).toMatchObject({ recordedOnFinish: true, attacks: [{ score, damage: 0 }] });
+    expect(gradesExport(s.publicState('teacher'), 'csv')).toContain(`"a","Alice","","${score}"`);
+  });
   it('S2 explicit leave removes the live row without changing locked HP or frozen exports', () => {
     const {s}=lesson(); s.control('start'); s.accept(s.begin('a','demo/repo'),source); s.control('attack');
     const rounds=structuredClone(s.state.rounds), csv=classroomExport(s.publicState('teacher'),'csv'), hp=s.state.bossHp, max=s.state.bossMaxHp;

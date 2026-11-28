@@ -54,11 +54,11 @@ export class ChainBoardService {
     return [...entries.values()].map(({ total, ...entry }) => ({ ...entry, avgPlacement: Math.round(total / entry.matches * 100) / 100 }));
   }
   response(): ChainBoardResponse {
-    const rows = this.store.snapshots();
+    const rows = this.store.snapshots(21);
     return { latest: rows[0]?.snapshot ?? null, history: rows.slice(1, 21).map(({ snapshot: s }) => ({ id: s.id, at: s.at, root: s.root, status: s.status, ...(s.tx ? { tx: s.tx } : {}) })), explorer: 'https://explorer.solana.com/tx/{tx}?cluster=devnet' };
   }
   proof(id: string, kind: string, key: string) {
-    const row = this.store.snapshots().find(row => row.snapshot.id === id);
+    const row = this.store.snapshot(id);
     return row && makeProof(row.snapshot, kind, key);
   }
   tick(): Promise<void> {
@@ -80,12 +80,13 @@ export class ChainBoardService {
     } catch { /* Unknown stays pending; never rebuild an unknown transaction. */ }
   }
   private async update() {
-    const rows = this.store.snapshots();
-    for (const row of rows) if (row.snapshot.status === 'pending') await this.reconcile(row);
+    const pending = this.store.pendingSnapshots();
+    for (const row of pending) await this.reconcile(row);
     // Do not create another transaction while any previous broadcast is unresolved.
-    if (rows.some(row => row.snapshot.status === 'pending')) return;
-    const tree = buildTree(this.entries()), previous = rows[0];
+    if (pending.some(row => row.snapshot.status === 'pending')) return;
+    const [previous] = this.store.snapshots(1);
     if (previous && this.now() - previous.snapshot.at < 120000) return;
+    const tree = buildTree(this.entries());
     if (previous?.snapshot.root === tree.root && previous.snapshot.status === 'finalized') return;
     const snapshot: ChainBoardSnapshot = { id: randomUUID(), at: this.now(), root: tree.root, entries: tree.entries, status: 'unavailable' };
     const row: StoredSnapshot = { snapshot, memo: boardMemo(snapshot) };

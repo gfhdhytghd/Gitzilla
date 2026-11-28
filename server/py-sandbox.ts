@@ -19,12 +19,13 @@ export function doctestAvailable(): boolean {
   } catch { return available = false; }
 }
 export interface DoctestResult { passed: boolean; detail: string; examples?: { passed: number; total: number } }
-export async function runDoctests(files: { path: string; text: string }[], checks: { id: string; path: string; text?: string }[], options: { exampleCounts?: boolean; excludeConstantExamples?: boolean } = {}): Promise<Record<string, DoctestResult>> {
+export async function runDoctests(files: { path: string; text: string }[], checks: { id: string; path: string; text?: string }[], options: { exampleCounts?: boolean; excludeConstantExamples?: boolean; signal?: AbortSignal } = {}): Promise<Record<string, DoctestResult>> {
+  options.signal?.throwIfAborted();
   const results: Record<string, DoctestResult> = Object.create(null);
   if (!checks.length) return results;
   if (!doctestAvailable()) { for (const c of checks) results[c.id] = { passed: false, detail: unavailable }; return results; }
   try { return await new Promise<Record<string, DoctestResult>>(resolve => {
-    const child = spawn(process.execPath, args(), { env: {}, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, args(), { env: {}, stdio: ['pipe', 'pipe', 'pipe'], signal: options.signal, killSignal: 'SIGKILL' });
     let pending = '', bytes = 0, stderr = '', timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 20000);
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');

@@ -23,6 +23,7 @@ export interface Match {
   removePlayer?(id: string): void;
   step(dt: number, inputs: Map<string, InputFrame>): void;
   snapshot(): MatchState;
+  drainEvents?(): GameEvent[];
   autopsy(): Autopsy;
   readonly over: boolean;
 }
@@ -30,7 +31,7 @@ export interface GameServices {
   recordReceipts?(input: FinishedReceiptMatch): Record<string,string>;
   analyzeFiles?(files: InAppFile[], name: string): RepoProfile;
   verifyPvpAccess?(repo: string, token: string): Promise<PvpAccess>;
-  analyzeClassroomSubmission?(repo: string, ref: string, token: string, needsChecks: boolean, checkPaths: string[]): Promise<ClassroomSource>;
+  analyzeClassroomSubmission?(repo: string, ref: string, token: string, needsChecks: boolean, checkPaths: string[], existenceOnly?: string[]): Promise<ClassroomSource>;
   reviewClassroomSubmission?(input: ReviewInput): Promise<AIReview>;
   defaultRubric?(): Rubric;
   parseRubric?(text: string, filename?: string): Rubric;
@@ -167,7 +168,8 @@ export class RoomServer {
   private closing = false;
   private classroomDeltaSockets = new WeakSet<WebSocket>();
   private classroomSent = new WeakMap<WebSocket, { session: ClassroomSession; plan: string; rounds: string; reports: Map<string, string> }>();
-  private classroomAggregates = new WeakMap<ClassroomState, { rounds: ClassroomRound[]; lesson: ClassroomTotals & { participants: number } }>();
+  private classroomAggregates = new WeakMap<ClassroomState, { rounds: ClassroomRound[]; lesson: ClassroomTotals & { participants: number }; attacks: Map<string, ClassroomAttack>[]; rows: Map<string, ClassroomState["rows"][number]> }>();
+  private classroomPlanJson = new WeakMap<ClassroomState["plan"], string>();
   private classroomJobs = 0;
   private classroomWaiters: (() => void)[] = [];
   private rooms = new Map<string, Room>();
@@ -267,6 +269,9 @@ export class RoomServer {
       error: member.lobby.error, bot: member.lobby.bot, kit: safeKit };
   }
 
+  private backgroundSave = false;
+  private persistAgain = false;
+
   private persist(delay = this.options.debounceMs ?? 100) {
     if (!this.store || this.closing) return;
     const at = Date.now() + delay;
@@ -274,11 +279,25 @@ export class RoomServer {
     if (this.persistAt !== undefined && this.persistAt <= at) return;
     clearTimeout(this.persistTimer);
     this.persistAt = at;
-    this.persistTimer = setTimeout(() => this.flushPersistence(), delay);
+    this.persistTimer = setTimeout(() => void this.persistInBackground(), delay);
     this.persistTimer.unref();
   }
 
+  private async persistInBackground() {
+    this.persistTimer = undefined; this.persistAt = undefined;
+    if (!this.store || this.closing) return;
+    if (this.backgroundSave) { this.persistAgain = true; return; }
+    this.backgroundSave = true;
+    try { await this.store.saveInBackground(this.savedRooms(), [...this.revokedTokens]); }
+    catch { console.error('Room persistence write failed; current rooms remain available in memory.'); }
+    finally {
+      this.backgroundSave = false;
+      if (this.persistAgain) { this.persistAgain = false; this.persist(0); }
+    }
+  }
+
   private flushPersistence() {
+    this.persistAgain = false;
     clearTimeout(this.persistTimer);
     this.persistTimer = undefined; this.persistAt = undefined;
     if (!this.store) return;
@@ -1156,7 +1175,8 @@ export class RoomServer {
   private start(room: Room) {
     const humans = room.mode === 'pvp' ? this.pvpFighters(room) : connectedPlayers(room).filter(p => p.lobby.status === 'ready' && p.lobby.kit);
     if (bots(room).some(p => p.lobby.status !== 'ready' || !p.lobby.kit)) throw new Error('Wait for AI teammates to finish loading');
-    const players = [...humans, ...bots(room)];
+    const aiPlayers = bots(room);
+    const players = [...humans, ...aiPlayers];
     let boss: BossKit | null = null;
     if (room.mode === 'pvp') {
       // The owner may be an unconfigured/error player or screen and spectate.
@@ -1200,6 +1220,7 @@ export class RoomServer {
     this.publishSnapshot(room);
     // Persist the match marker before combat starts so a crash restores a lobby with a notice.
     this.flushPersistence();
+    const sampleOnBroadcast = !!match.drainEvents && !aiPlayers.length;
     room.stepTimer = setInterval(() => {
       try {
         const now = Date.now();
@@ -1227,7 +1248,8 @@ export class RoomServer {
           console.warn(`Dropped simulation frame in room ${room.code}; continuing match.`);
           return;
         }
-        this.capture(room);
+        if (match.over || !sampleOnBroadcast) this.capture(room);
+        else room.events.push(...this.activeEvents(room, match.drainEvents!()));
         if (match.over) {
           this.stopMatch(room);
           this.publishSnapshot(room);
@@ -1260,7 +1282,10 @@ export class RoomServer {
         this.broadcastLobby(room);
       }
     }, 1000 / 30);
-    room.snapshotTimer = setInterval(() => this.publishSnapshot(room), 1000 / 20);
+    room.snapshotTimer = setInterval(() => {
+      if (sampleOnBroadcast && !room.paused) this.capture(room);
+      this.publishSnapshot(room);
+    }, 1000 / 20);
   }
 
   private capture(room: Room) {
@@ -1315,20 +1340,28 @@ export class RoomServer {
     if (!room.state) return;
     const state = { ...room.state, paused: room.paused ?? null, events: room.events.splice(0) };
     const json = JSON.stringify(state);
-    for (const m of room.members.values()) if (m.socket?.readyState === WebSocket.OPEN) {
-      m.socket.send(`{"t":"snapshot","state":${json},"ack":${m.displaySeq ?? -1}}`);
+    const sendSnapshot = (socket: WebSocket | null | undefined, ack = -1) => {
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      if (socket.bufferedAmount > 1024 * 1024) { socket.terminate(); return; }
+      socket.send(`{"t":"snapshot","state":${json},"ack":${ack}}`);
+    };
+    for (const m of room.members.values()) {
+      sendSnapshot(m.socket, m.displaySeq);
+      sendSnapshot(m.controllerSocket, m.controllerSeq);
     }
-    for (const m of room.members.values()) if (m.controllerSocket?.readyState === WebSocket.OPEN) m.controllerSocket.send(`{"t":"snapshot","state":${json},"ack":${m.controllerSeq ?? -1}}`);
   }
 
   private trimClassroomSeats(room: Room, max: number, enforceLimit = true) {
     const members = [...room.members.values()].filter(m => m.role === 'player' && !m.lobby.bot && m.id !== room.teacherId);
     const rows = room.classroom?.state.rows ?? [];
-    const ids = new Set([...members.map(m => m.id), ...rows.map(r => r.id)]);
+    const rowsById = new Map(rows.map(row => [row.id, row]));
+    const contributors = new Set<string>();
+    for (const round of room.classroom?.state.rounds ?? []) for (const attack of round.attacks) contributors.add(attack.id);
+    const ids = new Set([...members.map(m => m.id), ...rowsById.keys()]);
     const candidates = [...ids].filter(id => {
-      const member = room.members.get(id), row = rows.find(r => r.id === id);
+      const member = room.members.get(id), row = rowsById.get(id);
       return !(member && online(member)) && !row?.connected && row?.score === undefined && !row?.attempts &&
-        !room.classroom?.state.rounds.some(round => round.attacks.some(attack => attack.id === id));
+        !contributors.has(id);
     }).sort((a, b) => (room.members.get(a)?.disconnectedAt ?? 0) - (room.members.get(b)?.disconnectedAt ?? 0));
     if (enforceLimit && ids.size - candidates.length > max) throw new Error(studentLimit);
     while (ids.size > max && candidates.length) {
@@ -1361,20 +1394,31 @@ export class RoomServer {
       };
       const latest = new Map<string, ClassroomRound>();
       for (const r of state.rounds) latest.set(r.stepId,r);
-      aggregate = { rounds: state.rounds.map(r => ({ stepId:r.stepId, attempt:r.attempt, at:r.at,
-        bossBefore:r.bossBefore, bossAfter:r.bossAfter, roster:r.roster,
+      aggregate = { rows: new Map(state.rows.map(row => [row.id, row])),
+        attacks: state.rounds.map(round => new Map(round.attacks.map(attack => [attack.id, attack]))),
+        rounds: state.rounds.map(r => ({ stepId:r.stepId, attempt:r.attempt, at:r.at,
+        bossBefore:r.bossBefore, bossAfter:r.bossAfter, roster:r.roster, recordedOnFinish:r.recordedOnFinish,
         checkStats:r.checkStats, questionStats:r.questionStats, attacks:[], totals:totals(r.attacks) })),
         lesson:{...totals([...latest.values()].flatMap(r=>r.attacks)),participants:new Set(state.rounds.flatMap(r=>r.attacks.map(a=>a.id))).size} };
       this.classroomAggregates.set(state,aggregate);
     }
     const id = viewer?.role === 'player' ? viewer.id : undefined;
-    return { ...state, paused: room.paused ?? null, rows:state.rows.filter(row=>row.id===id),
-      rounds:aggregate.rounds.map((round,index)=>({...round,attacks:id?state.rounds[index].attacks.filter(a=>a.id===id):[]})),
+    const row = id === undefined ? undefined : aggregate.rows.get(id);
+    return { ...state, paused: room.paused ?? null, rows: row ? [row] : [],
+      rounds: id === undefined ? aggregate.rounds : aggregate.rounds.map((round, index) => {
+        const attack = aggregate.attacks[index].get(id);
+        return attack ? { ...round, attacks: [attack] } : round;
+      }),
       lessonTotals:aggregate.lesson };
   }
   private sendClassroom(room: Room, socket: WebSocket, packet: Extract<ServerMsg,{t:'classroom'}>) {
     if (!this.classroomDeltaSockets.has(socket)) { send(socket,packet); return; }
-    const plan = JSON.stringify(packet.state.plan), rounds = JSON.stringify(packet.state.rounds);
+    let plan = this.classroomPlanJson.get(packet.state.plan);
+    if (plan === undefined) {
+      plan = JSON.stringify(packet.state.plan);
+      this.classroomPlanJson.set(packet.state.plan, plan);
+    }
+    const rounds = JSON.stringify(packet.state.rounds);
     const reports = new Map(Object.entries(packet.reports).map(([id,report])=>[id,JSON.stringify(report)]));
     const previous = this.classroomSent.get(socket);
     if (previous && previous.session === room.classroom) {
@@ -1444,7 +1488,6 @@ export class RoomServer {
       this.classroomRoster(room); this.broadcastLobby(room); this.publishClassroom(room); return;
     }
     if (!room.classroom) throw new Error('Wait for the teacher to publish the lesson');
-    this.classroomRoster(room);
     if (msg.t === 'classroomControl' || msg.t === 'classroomReview') {
       if (!teacher) throw new Error('Only the teacher can control this lesson');
       if (msg.t === 'classroomControl') room.classroom.control(msg.action);
@@ -1491,7 +1534,10 @@ export class RoomServer {
       await this.classroomSlot(async () => {
         if (this.closing || this.rooms.get(room.code) !== room || !room.members.has(member.id) || !classroom.valid(ticket)) return;
         const checks = classroom.state.plan.steps[classroom.state.stepIndex].checks;
-        const source = await this.services.analyzeClassroomSubmission!(msg.repo, msg.ref || 'HEAD', token, checks.some(c => c.kind === 'ci'), checks.filter(c => c.kind !== 'ci').map(c => c.path));
+        const paths = checks.filter(check => check.kind !== 'ci').map(check => check.path);
+        const needsContent = new Set(checks.filter(check => check.kind === 'contains' || check.kind === 'doctest').map(check => check.path));
+        const existenceOnly = checks.filter(check => check.kind === 'file' && !needsContent.has(check.path)).map(check => check.path);
+        const source = await this.services.analyzeClassroomSubmission!(msg.repo, msg.ref || 'HEAD', token, checks.some(check => check.kind === 'ci'), paths, existenceOnly);
         const doctests = checks.filter(c => c.kind === 'doctest');
         if (doctests.length) source.doctests = await runDoctests(source.files, doctests);
         if (classroom.valid(ticket)) await this.reviewClassroomSource(classroom, source, !!token || !!member.privateRepo);

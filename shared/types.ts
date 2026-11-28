@@ -497,7 +497,7 @@ export type ClientMsg =
   | { t: "classroomSubmit"; repo: string; ref?: string }
   | { t: "classroomSubmitCode"; files: InAppFile[] }   // in-app editor submission (≤ 20 files, ≤ 200 KB total)
   | { t: "classroomAnswers"; stepId: string; attempt: number; answers: Record<string, QuestionAnswer> }  // question set save (partial allowed)
-  | { t: "classroomReview"; playerId: string; score: number; note: string }
+  | { t: "classroomReview"; playerId: string; score?: number; note: string }
   | { t: "hello"; room: string; role: Role; name: string; resume?: string; classroomDelta?: boolean }  // classroomDelta: opt-in plan/history reuse + report patches; merge before UI. Controller needs an existing signed-in seat.
   | { t: "setRepo"; repo: string }
   | { t: "setBoss"; repo: string }          // owner only
